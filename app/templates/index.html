@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EventBooker</title>
+    <!-- Подключаем Vue.js и Axios -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        .loading {
+            color: #666;
+            font-style: italic;
+        }
+        .user-info {
+            background-color: #e7f3ff;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+        .auth-links {
+            margin-top: 15px;
+        }
+        .auth-links a {
+            display: block;
+            margin: 5px 0;
+            text-decoration: none;
+            color: #007bff;
+        }
+        .auth-links a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <h1>Warehouse Control</h1>
+
+        <div v-if="loading" class="loading">
+            Checking authentication status...
+        </div>
+
+        <!-- Пользователь авторизован (200 OK) -->
+        <div v-else-if="user">
+            <div class="user-info">
+                <p>Welcome back</strong>!</p>
+            </div>
+            <div class="auth-links">
+                <a href="#" @click.prevent="logout">Logout</a>
+                <a href="/items/show">Browse Items</a>
+                <a v-if="isAdmin" href="/create-item">Create Item</a>
+            </div>
+        </div>
+
+        <!-- Пользователь не авторизован (401 или ошибка) -->
+        <div v-else>
+            <p>Please sign in or register to get started:</p>
+            <div class="auth-links">
+                <a href="/register">Register</a>
+                <a href="/login">Login</a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                const user = ref(false);
+                const loading = ref(true);
+                const isAdmin = ref(false);
+
+                // Проверка статуса авторизации
+                const checkAuth = async () => {
+                    try {
+                        // Важно: withCredentials для отправки cookies
+                        const response = await axios.get('/me', {
+                            withCredentials: true,
+                            timeout: 5000,
+                            maxRedirects: 0
+                        });
+
+                            user.value = true;
+                        // Ожидаем { id, username }
+
+                        try {
+                        // Важно: withCredentials для отправки cookies
+                        const response = await axios.get('/adm', {
+                            withCredentials: true,
+                            timeout: 5000,
+                            maxRedirects: 0
+                        });
+
+                            isAdmin.value = true;
+                        // Ожидаем { id, username }
+
+                    } catch (error) {
+                        // 401 Unauthorized или любая другая ошибка → не авторизован
+                        isAdmin.value = null;
+                    }
+
+                    } catch (error) {
+                        // 401 Unauthorized или любая другая ошибка → не авторизован
+                        user.value = null;
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                // Выход из системы
+                const logout = async () => {
+                    try {
+                        await axios.post('/logout', {}, {
+                            withCredentials: true
+                        });
+                        // После logout перезагружаем страницу или сбрасываем состояние
+                        window.location.reload();
+                    } catch (error) {
+                        console.error('Logout failed:', error);
+                        // Всё равно очищаем UI
+                        user.value = null;
+                    }
+                };
+
+                // Запускаем проверку при монтировании компонента
+                onMounted(() => {
+                    checkAuth();
+                    checkAdm();
+                });
+
+                return {
+                    user,
+                    loading,
+                    logout,
+                    isAdmin
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

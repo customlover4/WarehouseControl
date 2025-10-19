@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EventBooker — Event Details</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #fafafa;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .event-detail {
+            background: white;
+            border-radius: 8px;
+            padding: 24px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .event-detail h2 {
+            color: #1a73e8;
+            margin-top: 0;
+        }
+        .event-detail p {
+            margin: 12px 0;
+            font-size: 16px;
+        }
+        .event-detail strong {
+            color: #333;
+        }
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+            font-size: 18px;
+        }
+        .error {
+            text-align: center;
+            padding: 40px;
+            color: red;
+            font-size: 18px;
+        }
+        .back-link {
+            display: inline-block;
+            margin-top: 20px;
+            color: #1a73e8;
+            text-decoration: none;
+            font-weight: 500;
+        }
+        .back-link:hover {
+            text-decoration: underline;
+        }
+        .buttons {
+            margin-top: 20px;
+        }
+        .btn {
+            padding: 8px 16px;
+            margin-right: 10px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        .btn-primary {
+            background: #1a73e8;
+            color: white;
+        }
+        .btn-danger {
+            background: #d93025;
+            color: white;
+        }
+        .btn-secondary {
+            background: #f1f3f4;
+            color: #333;
+        }
+        .btn:hover {
+            opacity: 0.9;
+        }
+        .form-group {
+            margin: 12px 0;
+        }
+        .form-group label {
+            display: block;
+            margin-bottom: 4px;
+            font-weight: 500;
+        }
+        .form-group input,
+        .form-group textarea {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-family: inherit;
+            font-size: 16px;
+        }
+        .form-group textarea {
+            min-height: 80px;
+            resize: vertical;
+        }
+        .form-error {
+            color: red;
+            font-size: 14px;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <h1>EventBooker</h1>
+        <a href="/">main page</a>
+
+        <div v-if="loading" class="loading">
+            Loading event details...
+        </div>
+
+        <div v-else-if="error" class="error">
+            {{ error }}
+            <br><br>
+            <a href="/items/show" class="back-link">← Back to items</a>
+        </div>
+
+        <div v-else-if="event" class="event-detail">
+            <template v-if="!editing">
+                <h2>{{ event.Name }}</h2>
+                <p><strong>Price:</strong> {{ event.Price }}</p>
+                <p><strong>Description:</strong> {{ event.Description }}</p>
+
+                <div class="buttons">
+                    <button @click="startEdit" v-if="isManager" class="btn btn-primary">Edit</button>
+                    <button @click.prevent="del"  v-if="isAdmin" class="btn btn-danger">Delete</button>
+                    <a v-if="isAdmin" :href="'/items/history/'+eventID"><button>History</button></a>
+                </div>
+            </template>
+
+            <template v-else>
+                <h2>Edit Event</h2>
+                <div class="form-group">
+                    <label>Name</label>
+                    <input v-model="editForm.Name" type="text" />
+                </div>
+                <div class="form-group">
+                    <label>Price</label>
+                    <input v-model.number="editForm.Price" type="number" min="0" step="0.01" />
+                    <div v-if="priceError" class="form-error">{{ priceError }}</div>
+                </div>
+                <div class="form-group">
+                    <label>Description</label>
+                    <textarea v-model="editForm.Description"></textarea>
+                </div>
+
+                <div class="buttons">
+                    <button @click="saveEdit" class="btn btn-primary">Save</button>
+                    <button @click="cancelEdit" class="btn btn-secondary">Cancel</button>
+                </div>
+            </template>
+
+            <a href="/items/show" class="back-link">← Back to items</a>
+        </div>
+
+        <div v-else class="error">
+            Event not found.
+            <br><br>
+            <a href="/items/show" class="back-link">← Back to items</a>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                const event = ref(null);
+                const loading = ref(true);
+                const error = ref('');
+                const isAdmin = ref(false);
+                const editing = ref(false);
+                const editForm = ref({ Name: '', Price: 0, Description: '' });
+                const priceError = ref('');
+                const isManager = ref(false);
+                const eventID = ref(0);
+
+                const getEventIdFromUrl = () => {
+                    const path = window.location.pathname;
+                    const match = path.match(/\/items\/show\/(\d+)/);
+                    return match ? parseInt(match[1], 10) : null;
+                };
+
+                const loadEvent = async () => {
+                    const eventId = getEventIdFromUrl();
+                    if (!eventId || eventId <= 0) {
+                        error.value = 'Invalid event ID';
+                        loading.value = false;
+                        return;
+                    }
+
+                    try {
+                        const response = await axios.get(`/api/items/${eventId}`, {
+                            withCredentials: true,
+                            timeout: 5000
+                        });
+
+                        if (response.data.status !== 'OK') {
+                            throw new Error('Invalid response format');
+                        }
+
+                        event.value = response.data.result;
+                        error.value = '';
+                    } catch (err) {
+                        if (err.response?.status === 404) {
+                            error.value = 'Event not found';
+                        } else {
+                            console.error('Load event error:', err);
+                            error.value = 'Failed to load event details.';
+                        }
+                        event.value = null;
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                const checkMe = async () => {
+                    try {
+                        await axios.get(`/me`);
+                        try {
+                            await axios.get("/adm");
+                            isAdmin.value = true;
+                            isManager.value = true;
+                            return
+                        } catch {
+                            isAdmin.value = false;
+                            try {
+                                await axios.get("/manager")
+                                isManager.value = true;
+                            } catch {
+                                isManager.value = null;
+                            }
+                        }
+                        
+                    } catch {
+                        window.location.href = `/login`;
+                    }
+                };
+
+                const del = async () => {
+                    if (!isAdmin.value) return;
+                    const eventId = getEventIdFromUrl();
+                    try {
+                        await axios.delete(`/api/items/${eventId}`);
+                        window.location.href = `/items/show`;
+                    } catch (err) {
+                        alert('Failed to delete event: ' + (err.response?.data?.message || err.message));
+                    }
+                };
+
+                const startEdit = () => {
+                    editing.value = true;
+                    priceError.value = '';
+                    editForm.value = {
+                        Name: event.value.Name,
+                        Price: event.value.Price,
+                        Description: event.value.Description
+                    };
+                };
+
+                const cancelEdit = () => {
+                    editing.value = false;
+                    priceError.value = '';
+                };
+
+                const saveEdit = async () => {
+                    priceError.value = '';
+
+                    // Валидация
+                    if (editForm.value.Price < 0) {
+                        priceError.value = 'Price cannot be negative.';
+                        return;
+                    }
+
+                    const eventId = getEventIdFromUrl();
+                    try {
+                        const response = await axios.put(`/api/items/${eventId}`, editForm.value, {
+                            withCredentials: true
+                        });
+
+                        if (response.data.status !== 'OK') {
+                            throw new Error('Invalid response');
+                        }
+
+                        // Обновляем отображаемые данные
+                        event.value = { ...editForm.value };
+                        editing.value = false;
+                    } catch (err) {
+                        const msg = err.response?.data?.message || 'Failed to update event.';
+                        alert('Error: ' + msg);
+                        console.error('Update error:', err);
+                    }
+                };
+
+                onMounted(() => {
+                    const eventId = getEventIdFromUrl();
+                    eventID.value = eventId;
+                    checkMe();
+                    loadEvent();
+                });
+
+                return {
+                    event,
+                    loading,
+                    error,
+                    isAdmin,
+                    editing,
+                    editForm,
+                    priceError,
+                    del,
+                    startEdit,
+                    cancelEdit,
+                    saveEdit,
+                    isManager,
+                    eventID
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

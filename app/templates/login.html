@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registration with httpOnly JWT</title>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Axios для HTTP-запросов -->
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+</head>
+<body>
+    <div id="app">
+        <h2>Login</h2>
+        <a href="/">main page</a>
+        <form @submit.prevent="register">
+            <input 
+                v-model="formData.username" 
+                type="text" 
+                placeholder="Username"
+                required
+            >
+            <br><br>
+            <input 
+                v-model="formData.password" 
+                type="password" 
+                placeholder="Password"
+                required
+            >
+            <br><br>
+            <button type="submit" :disabled="loading">
+                {{ loading ? 'Log in...' : 'Logged in' }}
+            </button>
+        </form>
+
+        <div v-if="error" style="color: red; margin-top: 10px;">
+            {{ error }}
+        </div>
+        <div v-if="success" style="color: green; margin-top: 10px;">
+            Login successful! Redirecting...
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                const formData = ref({
+                    username: '',
+                    password: ''
+                });
+                const loading = ref(false);
+                const error = ref('');
+                const success = ref(false);
+
+                // Важно: настройка Axios для отправки cookies
+                axios.defaults.withCredentials = true;
+
+                const register = async () => {
+                    loading.value = true;
+                    error.value = '';
+                    success.value = false;
+
+                    try {
+                        // Отправляем данные на сервер
+                        await axios.post('/login', {
+                            username: formData.value.username,
+                            password: formData.value.password
+                        });
+
+                            success.value = true;
+
+                            // Пример: перенаправление через 1 секунду
+                            setTimeout(() => {
+                                window.location.href = '/'; // или куда нужно
+                            }, 1000);
+                    } catch (err) {
+                        console.error('Login error:', err);
+                        if (err.response?.data?.message) {
+                            error.value = err.response.data.message;
+                        } else if (err.response?.status === 400) {
+                            error.value = 'Invalid username or password';
+                        } else {
+                            error.value = 'Failed to log in. Please try again.';
+                        }
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                const checkMe = async () => {
+                    try {
+                        const response = await axios.get(`/me`)
+                        window.location.href = `/`
+                    } catch (err) {
+                    }
+                };
+
+                onMounted(() => {
+                    checkMe();
+                });
+
+                return {
+                    formData,
+                    loading,
+                    error,
+                    success,
+                    register
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

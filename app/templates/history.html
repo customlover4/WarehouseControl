@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Event History — EventBooker</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #fafafa;
+            color: #333;
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .controls {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .btn {
+            padding: 10px 20px;
+            margin: 0 8px;
+            border: none;
+            border-radius: 6px;
+            background: #1a73e8;
+            color: white;
+            font-size: 16px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+        }
+        .btn:hover {
+            background: #0d5bb8;
+        }
+        .btn-secondary {
+            background: #f1f3f4;
+            color: #333;
+        }
+        .btn-secondary:hover {
+            background: #e0e0e0;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        th, td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+            color: #5f6368;
+        }
+        tr:hover {
+            background: #f9f9f9;
+        }
+        .loading, .error {
+            text-align: center;
+            padding: 40px;
+            font-size: 18px;
+        }
+        .error {
+            color: #d93025;
+        }
+        .empty {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,0.5);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+}
+
+.modal {
+    background: white;
+    padding: 24px;
+    border-radius: 8px;
+    max-width: 800px;
+    width: 90%;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+
+.diff-table {
+    width: 100%;
+    margin-top: 16px;
+    border-collapse: collapse;
+}
+
+.diff-table th,
+.diff-table td {
+    padding: 10px;
+    text-align: left;
+    border-bottom: 1px solid #eee;
+}
+
+.diff-changed {
+    background-color: #fff8e1;
+    font-weight: bold;
+}
+.filters {
+    background: white;
+    padding: 16px;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    margin-bottom: 20px;
+}
+
+.filters label {
+    display: block;
+    font-size: 14px;
+    margin-bottom: 4px;
+    color: #5f6368;
+}
+    </style>
+</head>
+<body>
+    <div id="app">
+        <h1>History for Item #{{ itemId }}</h1>
+
+        <div class="controls">
+            <a :href="getExportUrl()"><button class="btn">Export to CSV</button></a>
+            <a href="/items/show" class="btn btn-secondary">← Back to Items</a>
+        </div>
+
+        <div v-if="loading" class="loading">Loading history...</div>
+
+        <div v-else-if="error" class="error">{{ error }}</div>
+
+        <div v-else-if="history.length === 0" class="empty">
+            No history records found for this item.
+        </div>
+
+        <!-- Добавьте это ПЕРЕД таблицей, после кнопок Export/Back -->
+<div class="filters">
+    <h3>Filters</h3>
+    <form @submit.prevent="applyFilters" style="display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px;">
+        <div>
+            <label>User ID:</label>
+            <input v-model="filters.user_id" type="number" min="0" placeholder="e.g. 42" style="width: 100px; padding: 6px;" />
+        </div>
+        <div>
+            <label>Operation:</label>
+            <select v-model="filters.operation" style="padding: 6px;">
+                <option value="">All</option>
+                <option value="INSERT">INSERT</option>
+                <option value="UPDATE">UPDATE</option>
+                <option value="DELETE">DELETE</option>
+            </select>
+        </div>
+        <div>
+            <label>From:</label>
+            <input v-model="filters.from" type="date" style="padding: 6px;" />
+        </div>
+        <div>
+            <label>To:</label>
+            <input v-model="filters.to" type="date" style="padding: 6px;" />
+        </div>
+        <div style="align-self: flex-end;">
+            <button type="submit" class="btn" style="padding: 6px 12px; font-size: 14px;">Apply</button>
+            <button type="button" @click="resetFilters" class="btn btn-secondary" style="padding: 6px 12px; font-size: 14px; margin-left: 8px;">Reset</button>
+        </div>
+    </form>
+</div>
+
+        <table v-else>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Operation</th>
+                    <th>Name</th>
+                    <th>Price</th>
+                    <th>Description</th>
+                    <th>User ID</th>
+                    <th>Changed At</th>
+                    <th>Compare</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr v-for="record in history" :key="record.ID">
+                    <td>{{ record.ID }}</td>
+                    <td>
+                        <span :style="{ color: record.Operation === 'DELETE' ? 'red' : record.Operation === 'INSERT' ? 'green' : 'orange' }">
+                            {{ record.Operation }}
+                        </span>
+                    </td>
+                    <td>{{ record.Name }}</td>
+                    <td>{{ record.Price }}</td>
+                    <td>{{ record.Description || '—' }}</td>
+                    <td>{{ record.UserID }}</td>
+                    <td>{{ formatDate(record.ChangeAt) }}</td>
+                    <td><button @click="compare(record)" class="btn btn-secondary" style="padding:4px 8px;font-size:14px;">Compare</button></td>
+                </tr>
+            </tbody>
+        </table>
+
+        <!-- Модальное окно сравнения -->
+        <div v-if="showDiffModal" class="modal-overlay" @click="closeDiffModal">
+            <div class="modal" @click.stop>
+                <h3>Comparison: Current vs Historical</h3>
+                <table class="diff-table">
+                    <thead>
+                        <tr>
+                            <th>Field</th>
+                            <th>Current</th>
+                            <th>Historical (ID: {{ selectedRecord?.ID }})</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Name</td>
+                            <td :class="{ 'diff-changed': currentEvent.Name !== selectedRecord.Name }">{{ currentEvent.Name || '—' }}</td>
+                            <td>{{ selectedRecord.Name || '—' }}</td>
+                        </tr>
+                        <tr>
+                            <td>Price</td>
+                            <td :class="{ 'diff-changed': currentEvent.Price !== selectedRecord.Price }">{{ currentEvent.Price || '—' }}</td>
+                            <td>{{ selectedRecord.Price || '—' }}</td>
+                        </tr>
+                        <tr>
+                            <td>Description</td>
+                            <td :class="{ 'diff-changed': currentEvent.Description !== selectedRecord.Description }">{{ currentEvent.Description || '—' }}</td>
+                            <td>{{ selectedRecord.Description || '—' }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <button @click="closeDiffModal" class="btn btn-secondary" style="margin-top:16px;">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+const { createApp, ref, onMounted } = Vue;
+
+createApp({
+   setup() {
+    const history = ref([]);
+    const loading = ref(true);
+    const error = ref('');
+    const itemId = ref(null);
+    const currentEvent = ref({ Name: '', Price: 0, Description: '' });
+    const selectedRecord = ref(null);
+    const showDiffModal = ref(false);
+
+    // Фильтры из URL
+    const filters = ref({
+        user_id: '',
+        operation: '',
+        from: '',
+        to: ''
+    });
+
+    const getItemIdFromUrl = () => {
+        const path = window.location.pathname;
+        const match = path.match(/\/items\/history\/(\d+)/);
+        return match ? parseInt(match[1], 10) : null;
+    };
+
+    // Парсим query-параметры при загрузке
+    const parseQueryFilters = () => {
+        const urlParams = new URLSearchParams(window.location.search);
+        filters.value = {
+            user_id: urlParams.get('user_id') || '',
+            operation: urlParams.get('operation') || '',
+            from: urlParams.get('from') || '',
+            to: urlParams.get('to') || ''
+        };
+    };
+
+    // Форматируем дату для URL (YYYY-MM-DD)
+    const formatDateForQuery = (dateStr) => {
+        if (!dateStr) return '';
+        const d = new Date(dateStr);
+        return d.toISOString().split('T')[0];
+    };
+
+    // Обновляем URL без перезагрузки
+    const updateUrlWithFilters = () => {
+        const id = getItemIdFromUrl();
+        const searchParams = new URLSearchParams();
+
+        if (filters.value.user_id) searchParams.set('user_id', filters.value.user_id);
+        if (filters.value.operation) searchParams.set('operation', filters.value.operation);
+        if (filters.value.from) searchParams.set('from', formatDateForQuery(filters.value.from));
+        if (filters.value.to) searchParams.set('to', formatDateForQuery(filters.value.to));
+
+        const newUrl = `/items/history/${id}` + (searchParams.toString() ? '?' + searchParams.toString() : '');
+        window.history.replaceState(null, '', newUrl);
+    };
+
+    const formatDate = (isoString) => {
+        const date = new Date(isoString);
+        return date.toLocaleString('en-US', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    };
+
+    // Загружаем историю с фильтрами
+    const loadHistory = async () => {
+        const id = getItemIdFromUrl();
+        itemId.value = id;
+
+        if (!id || id <= 0) {
+            error.value = 'Invalid item ID';
+            loading.value = false;
+            return;
+        }
+
+        // Обновляем URL при первом заходе (если есть фильтры)
+        updateUrlWithFilters();
+
+        try {
+            // Строим URL с query-параметрами
+            const url = new URL(`/api/items/history/${id}`, window.location.origin);
+            if (filters.value.user_id) url.searchParams.set('user_id', filters.value.user_id);
+            if (filters.value.operation) url.searchParams.set('operation', filters.value.operation);
+            if (filters.value.from) url.searchParams.set('from', formatDateForQuery(filters.value.from));
+            if (filters.value.to) url.searchParams.set('to', formatDateForQuery(filters.value.to));
+
+            const response = await axios.get(url.toString(), { timeout: 5000 });
+            if (response.data.status !== 'OK') throw new Error('Invalid API response');
+            history.value = response.data.result || [];
+            error.value = '';
+        } catch (err) {
+            console.error('Failed to load history:', err);
+            error.value = 'Failed to load history.';
+        } finally {
+            loading.value = false;
+        }
+    };
+
+    const loadCurrentItem = async (id) => {
+        try {
+            const response = await axios.get(`/api/items/${id}`, { timeout: 5000 });
+            if (response.data.status === 'OK') {
+                currentEvent.value = response.data.result;
+            } else {
+                currentEvent.value = { Name: '[Deleted]', Price: 0, Description: '' };
+            }
+        } catch (err) {
+            if (err.response?.status === 404) {
+                currentEvent.value = { Name: '[Deleted]', Price: 0, Description: '' };
+            } else {
+                currentEvent.value = { Name: '[Error]', Price: 0, Description: '' };
+            }
+        }
+    };
+
+    const compare = async (record) => {
+        const id = getItemIdFromUrl();
+        await loadCurrentItem(id);
+        selectedRecord.value = record;
+        showDiffModal.value = true;
+    };
+
+    const closeDiffModal = () => {
+        showDiffModal.value = false;
+        selectedRecord.value = null;
+    };
+
+    const applyFilters = () => {
+        updateUrlWithFilters();
+        loading.value = true;
+        loadHistory(); // перезагружаем с новыми фильтрами
+    };
+
+    const resetFilters = () => {
+        filters.value = { user_id: '', operation: '', from: '', to: '' };
+        updateUrlWithFilters();
+        loading.value = true;
+        loadHistory();
+    };
+
+    const exportToCSV = () => {
+        if (history.value.length === 0) return;
+
+        const headers = ['ID', 'Operation', 'Name', 'Price', 'Description', 'UserID', 'ChangeAt'];
+        const rows = history.value.map(r => [
+            r.ID,
+            r.Operation,
+            `"${(r.Name || '').replace(/"/g, '""')}"`,
+            r.Price,
+            `"${(r.Description || '').replace(/"/g, '""')}"`,
+            r.UserID,
+            new Date(r.ChangeAt).toISOString()
+        ]);
+
+        let csvContent = 'text/csv;charset=utf-8,';
+        csvContent += headers.join(',') + '\n';
+        csvContent += rows.map(e => e.join(',')).join('\n');
+
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement('a');
+        link.setAttribute('href', encodedUri);
+        link.setAttribute('download', `item_${itemId.value}_history.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
+    const getExportUrl = () => {
+        const id = getItemIdFromUrl();
+        const url = new URL(`/api/items/history/export/${id}`, window.location.origin);
+
+        if (filters.value.user_id) url.searchParams.set('user_id', filters.value.user_id);
+        if (filters.value.operation) url.searchParams.set('operation', filters.value.operation);
+        if (filters.value.from) url.searchParams.set('from', formatDateForQuery(filters.value.from));
+        if (filters.value.to) url.searchParams.set('to', formatDateForQuery(filters.value.to));
+
+        return url.toString();
+    };
+
+    onMounted(() => {
+        parseQueryFilters(); // читаем фильтры из URL
+        loadHistory();
+    });
+
+    return {
+        history,
+        loading,
+        error,
+        itemId,
+        currentEvent,
+        selectedRecord,
+        showDiffModal,
+        filters,
+        formatDate,
+        exportToCSV,
+        compare,
+        closeDiffModal,
+        applyFilters,
+        resetFilters,
+        getExportUrl
+    };
+}
+}).mount('#app');
+    </script>
+</body>
+</html>

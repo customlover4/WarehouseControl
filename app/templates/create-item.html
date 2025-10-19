@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registration with httpOnly JWT</title>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Axios для HTTP-запросов -->
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+</head>
+<body>
+    <div id="app">
+        <h2>Create event</h2>
+        <a href="/">main page</a>
+        <form @submit.prevent="register">
+            <label for="name">Item name:</label>
+            <input 
+            id="name"
+                v-model="formData.name" 
+                type="text" 
+                placeholder="name"
+                required
+            >
+            <br><br>
+            <label for="places">Price:</label>
+            <input 
+                v-model="formData.price" 
+                type="number" 
+                placeholder="price"
+                id="places"
+                required
+            >
+            <br><br>
+            <label for="book_life">Description:</label>
+            <input 
+                v-model="formData.description" 
+                type="text" 
+                placeholder="description"
+                id="book_life"
+                required
+            >
+            <br><br>
+            <button type="submit" :disabled="loading">
+                {{ loading ? 'Registering...' : 'Register' }}
+            </button>
+        </form>
+
+        <div v-if="error" style="color: red; margin-top: 10px;">
+            {{ error }}
+        </div>
+        <div v-if="success" style="color: green; margin-top: 10px;">
+            Event was created! Redirecting...
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                const formData = ref({
+                    name: '',
+                    price: 0,
+                    description: ''
+                });
+                const loading = ref(false);
+                const error = ref('');
+                const success = ref(false);
+                const user = ref(false);
+
+                // Важно: настройка Axios для отправки cookies
+                axios.defaults.withCredentials = true;
+
+                const checkAuth = async () => {
+                    try {
+                        // Важно: withCredentials для отправки cookies
+                        const response = await axios.get('/me', {
+                            withCredentials: true,
+                            timeout: 5000
+                        });
+                        user.value = true; // Ожидаем { id, username }
+
+                        try {
+                            await axios.get("/adm", {
+                                withCredentials: true,
+                                timeout: 5000
+                            })
+                        } catch(err) {
+                            window.location.href = `/`
+                        }
+
+                    } catch (error) {
+                        // 401 Unauthorized или любая другая ошибка → не авторизован
+                        window.location.href = `/`
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                const register = async () => {
+                    loading.value = true;
+                    error.value = '';
+                    success.value = false;
+
+                    try {
+                        // Отправляем данные на сервер
+                        const response = await axios.post('/api/items', {
+                            name: formData.value.name,
+                            price: formData.value.price,
+                            description: formData.value.description
+                        });
+
+                            success.value = true;
+                            // // Пример: перенаправление через 1 секунду
+                            setTimeout(() => {
+                                window.location.href = '/items/show/'+response.data.result; // или куда нужно
+                            }, 1000);
+                    } catch (err) {
+                        console.error('error:', err);
+                        if (err.response?.data?.error) {
+                            error.value = err.response.data.message;
+                        } else {
+                            error.value = 'Failed to creating. Please try again.';
+                        }
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                onMounted(() => {
+                    checkAuth();
+                });
+
+                return {
+                    formData,
+                    loading,
+                    error,
+                    success,
+                    register
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

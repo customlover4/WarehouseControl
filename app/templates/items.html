@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EventBooker — Events</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #fafafa;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        .event {
+            background: white;
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 16px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .event h3 {
+            margin-top: 0;
+            color: #1a73e8;
+        }
+        .loading {
+            text-align: center;
+            padding: 30px;
+            color: #666;
+        }
+        .error {
+            text-align: center;
+            padding: 30px;
+            color: red;
+        }
+        .pagination {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+            margin-top: 24px;
+        }
+        .pagination button {
+            padding: 8px 16px;
+            border: 1px solid #1a73e8;
+            background: white;
+            color: #1a73e8;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: 500;
+        }
+        .pagination button:hover:not(:disabled) {
+            background: #f1f8ff;
+        }
+        .pagination button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .page-info {
+            text-align: center;
+            margin-top: 10px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <h1>EventBooker — Events</h1>
+        <a href="/">main page</a>
+
+        <div v-if="loading" class="loading">Loading events...</div>
+
+        <div v-else-if="error" class="error">
+            {{ error }}
+        </div>
+
+        <div v-else>
+            <div v-if="events.length === 0">
+                <p>No events found on this page.</p>
+            </div>
+
+            <div v-for="event in events" :key="event.ID" class="event">
+                <h3><a :href="'/items/show/' + event.ID">{{ event.Name }}</a></h3>
+                <p><strong>Price:</strong> {{ event.Price }}</p>
+                <p><strong>Description:</strong> {{ event.Description }} minutes</p>
+            </div>
+
+            <!-- Пагинация -->
+            <div class="pagination">
+                <button 
+                    @click="goToPage(currentPage - 1)" 
+                    :disabled="currentPage <= 1"
+                >
+                    ← Previous
+                </button>
+
+                <button 
+                    v-if="hasNextPage"
+                    @click="goToPage(currentPage + 1)"
+                >
+                    Next →
+                </button>
+            </div>
+
+            <div class="page-info" v-if="!loading && !error">
+                Page {{ currentPage }} {{ hasNextPage ? '' : '(last page)' }}
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted, watch } = Vue;
+
+        createApp({
+            setup() {
+                const events = ref([]);
+                const loading = ref(false);
+                const error = ref('');
+                const currentPage = ref(1);
+                const hasNextPage = ref(false);
+                const nextPageValues = ref(null);
+
+                // Форматирование даты
+                const formatDate = (isoString) => {
+                    const date = new Date(isoString);
+                    return date.toLocaleDateString('en-US', {
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric'
+                    });
+                };
+
+                // Получить номер страницы из URL
+                const getPageFromUrl = () => {
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const page = parseInt(urlParams.get('page')) || 1;
+                    return page > 0 ? page : 1;
+                };
+
+                // Обновить URL без перезагрузки
+                const updateUrl = (page) => {
+                    const url = new URL(window.location);
+                    if (page === 1) {
+                        url.searchParams.delete('page');
+                    } else {
+                        url.searchParams.set('page', page);
+                    }
+                    window.history.pushState({}, '', url);
+                };
+
+                // Загрузка данных
+                const loadEvents = async (page) => {
+                    loading.value = true;
+                    error.value = '';
+
+                    try {
+
+                        // 1. Запрос текущей страницы
+                        var currentRes;
+                        if (nextPageValues.value && page === currentPage + 1) {
+                            currentRes = nextPageValues.value;
+                        } else {
+                            currentRes = await axios.get('/api/items', {
+                                params: { page: page },
+                                withCredentials: true
+                            });
+                        }
+
+
+                        if (currentRes.data.status !== 'OK') {
+                            throw new Error('Invalid response format');
+                        }
+
+                        events.value = currentRes.data.result || [];
+
+                        // 2. Проверка существования следующей страницы
+                        hasNextPage.value = false; // по умолчанию — нет
+                        try {
+                            const nextRes = await axios.get('/api/items', {
+                                params: { page: page + 1 },
+                                withCredentials: true,
+                                timeout: 5000
+                            });
+                            // Если ответ 200 и статус OK — следующая страница существует
+                            if (nextRes.data.status === 'OK') {
+                                hasNextPage.value = true;
+                                nextPageValues.value = nextRes;
+                            }
+                        } catch (nextErr) {
+                            // Если 404 или ошибка — следующей страницы нет
+                            hasNextPage.value = false;
+                            nextPageValues.value = null;
+                        }
+
+                        currentPage.value = page;
+                        updateUrl(page);
+
+                    } catch (err) {
+                        if (err.response?.status === 404) {
+                            error.value = 'Page not found';
+                        }else {
+                            console.error('Load error:', err);
+                            error.value = 'Failed to load events. Please try again.';
+                        }
+                        events.value = [];
+                        hasNextPage.value = false;
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                const goToPage = (page) => {
+                    if (page == currentPage - 1) {
+                        nextPageValues.value = null;
+                    }
+                    if (page < 1) return;
+                    loadEvents(page);
+                };
+
+                const checkMe = async () => {
+                    try {
+                        const response = await axios.get(`/me`)
+                    } catch (err) {
+                        window.location.href = `/login`
+
+                    }
+                };
+
+                // При монтировании — загрузить страницу из URL
+                onMounted(() => {
+                    checkMe();
+                    const page = getPageFromUrl();
+                    loadEvents(page);
+                });
+
+                return {
+                    events,
+                    loading,
+                    error,
+                    currentPage,
+                    hasNextPage,
+                    formatDate,
+                    goToPage
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
